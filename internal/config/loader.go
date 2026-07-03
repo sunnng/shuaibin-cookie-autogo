@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/pelletier/go-toml/v2"
@@ -19,8 +18,6 @@ type Loader interface {
 
 type fileLoader struct {
 	path     string
-	mu       sync.RWMutex
-	cfg      *Config
 	watcher  *fsnotify.Watcher
 	stopChan chan struct{}
 }
@@ -41,7 +38,6 @@ func (f *fileLoader) Load() (*Config, error) {
 			if werr := f.writeDefault(); werr != nil {
 				return nil, fmt.Errorf("write default config: %w", werr)
 			}
-			f.cfg = cfg
 			return cfg, nil
 		}
 		return nil, fmt.Errorf("read config: %w", err)
@@ -51,13 +47,7 @@ func (f *fileLoader) Load() (*Config, error) {
 	if err := toml.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
-	if err := validate(&cfg); err != nil {
-		return nil, fmt.Errorf("validate config: %w", err)
-	}
-
-	f.mu.Lock()
-	f.cfg = &cfg
-	f.mu.Unlock()
+	applyDefaults(&cfg)
 	return &cfg, nil
 }
 
@@ -72,8 +62,7 @@ func (f *fileLoader) Watch(callback func(*Config)) error {
 	}
 	f.watcher = watcher
 
-	dir := filepath.Dir(f.path)
-	if err := watcher.Add(dir); err != nil {
+	if err := watcher.Add(filepath.Dir(f.path)); err != nil {
 		return fmt.Errorf("watch config dir: %w", err)
 	}
 
@@ -84,25 +73,26 @@ func (f *fileLoader) Watch(callback func(*Config)) error {
 				if !ok {
 					return
 				}
-				if event.Op&fsnotify.Write == fsnotify.Write || event.Op&fsnotify.Create == fsnotify.Create {
-					if event.Name == f.path {
-						cfg, err := f.Load()
-						if err == nil {
-							callback(cfg)
-						}
+				if f.isConfigChange(event) {
+					if cfg, err := f.Load(); err == nil {
+						callback(cfg)
 					}
 				}
-			case err, ok := <-watcher.Errors:
-				if !ok {
-					return
-				}
-				_ = err
+			case <-watcher.Errors:
+				// ignore watcher errors
 			case <-f.stopChan:
 				return
 			}
 		}
 	}()
 	return nil
+}
+
+func (f *fileLoader) isConfigChange(event fsnotify.Event) bool {
+	if event.Name != f.path {
+		return false
+	}
+	return event.Op&fsnotify.Write == fsnotify.Write || event.Op&fsnotify.Create == fsnotify.Create
 }
 
 func (f *fileLoader) Stop() {
@@ -123,7 +113,7 @@ func (f *fileLoader) writeDefault() error {
 	return os.WriteFile(f.path, data, 0644)
 }
 
-func validate(cfg *Config) error {
+func applyDefaults(cfg *Config) {
 	if cfg.Engine.WatchdogTimeoutSeconds <= 0 {
 		cfg.Engine.WatchdogTimeoutSeconds = 60
 	}
@@ -133,5 +123,4 @@ func validate(cfg *Config) error {
 	if cfg.UI.WebPort <= 0 {
 		cfg.UI.WebPort = 8080
 	}
-	return nil
 }
