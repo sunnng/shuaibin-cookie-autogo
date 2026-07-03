@@ -7,21 +7,27 @@ type Input interface {
 	Back()
 }
 
+// ClickCall 记录一次点击
+type ClickCall struct{ X, Y int }
+
+// SwipeCall 记录一次滑动
+type SwipeCall struct{ X1, Y1, X2, Y2, Dur int }
+
 // MockInput 测试用 mock
 type MockInput struct {
-	ClickCalls []struct{ X, Y int }
-	SwipeCalls []struct{ X1, Y1, X2, Y2, Dur int }
-	BackCalls  int
+	Clicks []ClickCall
+	Swipes []SwipeCall
+	Backs  int
 }
 
 func (m *MockInput) Click(x, y int) {
-	m.ClickCalls = append(m.ClickCalls, struct{ X, Y int }{x, y})
+	m.Clicks = append(m.Clicks, ClickCall{x, y})
 }
 
 func (m *MockInput) Swipe(x1, y1, x2, y2 int, durationMs int) {
-	m.SwipeCalls = append(m.SwipeCalls, struct{ X1, Y1, X2, Y2, Dur int }{x1, y1, x2, y2, durationMs})
+	m.Swipes = append(m.Swipes, SwipeCall{x1, y1, x2, y2, durationMs})
 }
 
 func (m *MockInput) Back() {
-	m.BackCalls++
+	m.Backs++
 }
