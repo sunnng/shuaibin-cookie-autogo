@@ -26,31 +26,19 @@ func TestSimpleDetectorUnknown(t *testing.T) {
 }
 
 func TestColorDetector(t *testing.T) {
-	mock := &mockVision{matched: true}
+	called := false
+	mock := &vision.MockVision{
+		DetectFunc: func(spec string, threshold float64, flag int) bool {
+			called = true
+			return true
+		},
+	}
 	d := NewColorDetector(mock, []ColorRule{KingdomHomeRule})
 
 	if got := d.Current(); got != PageKingdomHome {
 		t.Errorf("expected kingdom_home, got %s", got)
 	}
-	if !mock.called {
+	if !called {
 		t.Error("expected vision detect called")
 	}
-}
-
-type mockVision struct {
-	called  bool
-	matched bool
-}
-
-func (m *mockVision) DetectMultiColors(spec string, threshold float64, flag int) bool {
-	m.called = true
-	return m.matched
-}
-
-func (m *mockVision) FindImage(template string, threshold float64) (int, int, bool) {
-	return 0, 0, false
-}
-
-func (m *mockVision) OCR(region vision.Rect) (string, error) {
-	return "", nil
 }
