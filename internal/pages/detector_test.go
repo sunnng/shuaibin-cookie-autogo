@@ -6,8 +6,8 @@ import (
 	"app/adapters/vision"
 )
 
-func TestSimpleDetector(t *testing.T) {
-	d := NewSimpleDetector()
+func TestOrderedDetector(t *testing.T) {
+	d := NewOrderedDetector()
 	d.Register(PageKingdomHome, func() bool { return false })
 	d.Register(PageLoading, func() bool { return true })
 
@@ -16,8 +16,8 @@ func TestSimpleDetector(t *testing.T) {
 	}
 }
 
-func TestSimpleDetectorUnknown(t *testing.T) {
-	d := NewSimpleDetector()
+func TestOrderedDetectorUnknown(t *testing.T) {
+	d := NewOrderedDetector()
 	d.Register(PageKingdomHome, func() bool { return false })
 
 	if got := d.Current(); got != PageUnknown {

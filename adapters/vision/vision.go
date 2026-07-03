@@ -9,8 +9,8 @@ type Rect struct {
 type Vision interface {
 	// DetectMultiColors 多点找色
 	DetectMultiColors(spec string, threshold float64, flag int) bool
-	// FindImage 找图，返回找到的中心坐标
-	FindImage(template string, threshold float64) (x, y int, found bool)
+	// FindImage 找图，返回找到的中心坐标 (x, y) 和是否找到
+	FindImage(template string, threshold float64) (int, int, bool)
 	// OCR 区域文字识别
 	OCR(region Rect) (string, error)
 }

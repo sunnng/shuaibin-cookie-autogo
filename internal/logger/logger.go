@@ -16,15 +16,15 @@ type Logger interface {
 	With(args ...any) Logger
 }
 
-type slogLogger struct {
+type slogAdapter struct {
 	l *slog.Logger
 }
 
-func (s *slogLogger) Info(msg string, args ...any)  { s.l.Info(msg, args...) }
-func (s *slogLogger) Error(msg string, args ...any) { s.l.Error(msg, args...) }
-func (s *slogLogger) Debug(msg string, args ...any) { s.l.Debug(msg, args...) }
-func (s *slogLogger) With(args ...any) Logger {
-	return &slogLogger{l: s.l.With(args...)}
+func (s *slogAdapter) Info(msg string, args ...any)  { s.l.Info(msg, args...) }
+func (s *slogAdapter) Error(msg string, args ...any) { s.l.Error(msg, args...) }
+func (s *slogAdapter) Debug(msg string, args ...any) { s.l.Debug(msg, args...) }
+func (s *slogAdapter) With(args ...any) Logger {
+	return &slogAdapter{l: s.l.With(args...)}
 }
 
 // New 创建 Logger，level 支持 debug/info/warn/error
@@ -38,7 +38,7 @@ func New(level string, writers ...io.Writer) (Logger, error) {
 	}
 
 	handler := slog.NewTextHandler(io.MultiWriter(writers...), &slog.HandlerOptions{Level: lvl})
-	return &slogLogger{l: slog.New(handler)}, nil
+	return &slogAdapter{l: slog.New(handler)}, nil
 }
 
 // NewFileWriter 创建日志文件写入器

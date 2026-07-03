@@ -3,7 +3,7 @@ package device
 import "testing"
 
 func TestMockDevice(t *testing.T) {
-	m := &MockDevice{W: 1080, H: 1920, ScreenshotFunc: func() ([]byte, error) {
+	m := &MockDevice{WidthPx: 1080, HeightPx: 1920, ScreenshotFunc: func() ([]byte, error) {
 		return []byte("fake"), nil
 	}}
 	if m.Width() != 1080 {

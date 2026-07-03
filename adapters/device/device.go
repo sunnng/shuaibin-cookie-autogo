@@ -10,8 +10,8 @@ type Device interface {
 // MockDevice 测试用 mock
 type MockDevice struct {
 	ScreenshotFunc func() ([]byte, error)
-	W              int
-	H              int
+	WidthPx        int
+	HeightPx       int
 }
 
 func (m *MockDevice) Screenshot() ([]byte, error) {
@@ -21,5 +21,5 @@ func (m *MockDevice) Screenshot() ([]byte, error) {
 	return nil, nil
 }
 
-func (m *MockDevice) Width() int  { return m.W }
-func (m *MockDevice) Height() int { return m.H }
+func (m *MockDevice) Width() int  { return m.WidthPx }
+func (m *MockDevice) Height() int { return m.HeightPx }
