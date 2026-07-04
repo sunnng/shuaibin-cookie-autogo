@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Dasongzi1366/AutoGo/motion"
 	"github.com/Dasongzi1366/AutoGo/ppocr"
 )
 
@@ -174,4 +175,38 @@ func parseRegion(region string) (x1, y1, x2, y2 int, err error) {
 		}
 	}
 	return x1, y1, x2, y2, nil
+}
+
+// ClickHelperFunc 允许将普通函数用作 ClickHelper。
+type ClickHelperFunc func(x, y int) error
+
+// Click 实现 ClickHelper 接口。
+func (f ClickHelperFunc) Click(x, y int) error {
+	return f(x, y)
+}
+
+// ExampleOCRClient 展示如何初始化并使用 OCRClient。
+func ExampleOCRClient() {
+	ocrEngine := ppocr.New("v5")
+	defer ocrEngine.Close()
+
+	client := NewOCRClient(
+		ocrEngine,
+		nil, // 截图接口由具体项目注入，例如基于 device/opencv 的适配器
+		ClickHelperFunc(func(x, y int) error {
+			motion.Click(x, y, 0, 0)
+			return nil
+		}),
+	)
+	client.SetDisplayID(0)
+
+	// 注册修正规则：将“错别子”修正为“错别字”
+	client.AddTextFix(func(label string) string {
+		return strings.ReplaceAll(label, "错别子", "错别字")
+	})
+
+	// 等待“开始游戏”出现并点击
+	if err := client.WaitClickOCR("开始游戏", 0, 0, "100,200,800,1200", "FFFFFF-101010"); err != nil {
+		panic(err)
+	}
 }
