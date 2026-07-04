@@ -30,18 +30,21 @@ type TextFixRule func(string) string
 
 // OCRClient 基于 ppocr 的 OCR 客户端。
 type OCRClient struct {
-	ppocr           *ppocr.Ppocr
+	ppocr *ppocr.Ppocr
+	// capturer 为将来扩展或测试注入，当前 OCR 实现直接调用 ppocr。
 	capturer        ScreenCapturer
 	clicker         ClickHelper
 	rules           []TextFixRule
 	displayId       int
 	defaultTimeout  time.Duration
 	defaultInterval time.Duration
+	// ocrCall 是 WaitOCR 内部使用的测试接缝，生产环境指向 c.OCR。
+	ocrCall func(region, colorStr string) ([]OCRResult, error)
 }
 
 // NewOCRClient 创建一个新的 OCRClient 实例。
 func NewOCRClient(ocr *ppocr.Ppocr, cap ScreenCapturer, click ClickHelper) *OCRClient {
-	return &OCRClient{
+	client := &OCRClient{
 		ppocr:           ocr,
 		capturer:        cap,
 		clicker:         click,
@@ -49,6 +52,10 @@ func NewOCRClient(ocr *ppocr.Ppocr, cap ScreenCapturer, click ClickHelper) *OCRC
 		defaultTimeout:  30 * time.Second,
 		defaultInterval: 200 * time.Millisecond,
 	}
+	client.ocrCall = func(region, colorStr string) ([]OCRResult, error) {
+		return client.OCR(region, colorStr)
+	}
+	return client
 }
 
 // SetDisplayID 设置屏幕 ID。
@@ -89,11 +96,6 @@ func (c *OCRClient) OCR(region, colorStr string) ([]OCRResult, error) {
 	return results, nil
 }
 
-// ocrCall 是 WaitOCR 内部使用的测试接缝，生产环境指向 c.OCR。
-var ocrCall = func(c *OCRClient, region, colorStr string) ([]OCRResult, error) {
-	return c.OCR(region, colorStr)
-}
-
 // WaitOCR 轮询指定区域，直到找到 targetText 或超时。
 // targetText 为空时返回第一次成功识别的结果。
 func (c *OCRClient) WaitOCR(targetText string, timeout, interval time.Duration, region, colorStr string) (*OCRResult, error) {
@@ -111,7 +113,11 @@ func (c *OCRClient) WaitOCR(targetText string, timeout, interval time.Duration, 
 	defer ticker.Stop()
 
 	// 立即执行一次，避免首次等待 interval
-	if result, ok := c.tryMatch(ctx, targetText, region, colorStr); ok {
+	result, ok, err := c.tryMatch(targetText, region, colorStr)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
 		return result, nil
 	}
 
@@ -120,24 +126,28 @@ func (c *OCRClient) WaitOCR(targetText string, timeout, interval time.Duration, 
 		case <-ctx.Done():
 			return nil, fmt.Errorf("wait_ocr: timeout after %v: %w", timeout, ctx.Err())
 		case <-ticker.C:
-			if result, ok := c.tryMatch(ctx, targetText, region, colorStr); ok {
+			result, ok, err := c.tryMatch(targetText, region, colorStr)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
 				return result, nil
 			}
 		}
 	}
 }
 
-func (c *OCRClient) tryMatch(ctx context.Context, targetText, region, colorStr string) (*OCRResult, bool) {
-	results, err := ocrCall(c, region, colorStr)
+func (c *OCRClient) tryMatch(targetText, region, colorStr string) (*OCRResult, bool, error) {
+	results, err := c.ocrCall(region, colorStr)
 	if err != nil {
-		return nil, false
+		return nil, false, fmt.Errorf("wait_ocr: %w", err)
 	}
 	for i := range results {
 		if targetText == "" || results[i].Label == targetText || strings.Contains(results[i].Label, targetText) {
-			return &results[i], true
+			return &results[i], true, nil
 		}
 	}
-	return nil, false
+	return nil, false, nil
 }
 
 // WaitClickOCR 调用 WaitOCR，找到目标后点击结果中心坐标。

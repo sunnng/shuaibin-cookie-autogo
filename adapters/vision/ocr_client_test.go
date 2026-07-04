@@ -45,7 +45,7 @@ func TestOCR_InvalidRegion(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for invalid region")
 	}
-	if !contains(err.Error(), "ocr:") {
+	if !strings.Contains(err.Error(), "ocr:") {
 		t.Errorf("expected error to contain ocr:, got %v", err)
 	}
 }
@@ -56,13 +56,9 @@ func TestOCR_NilEngine(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for nil engine")
 	}
-	if !contains(err.Error(), "ocr:") {
+	if !strings.Contains(err.Error(), "ocr:") {
 		t.Errorf("expected error to contain ocr:, got %v", err)
 	}
-}
-
-func contains(s, substr string) bool {
-	return strings.Contains(s, substr)
 }
 
 func TestAddTextFixAndApplyFixes(t *testing.T) {
@@ -82,6 +78,15 @@ func TestAddTextFixAndApplyFixes(t *testing.T) {
 
 func TestWaitOCR_Timeout(t *testing.T) {
 	client := NewOCRClient(nil, nil, nil)
+	client.ocrCall = func(region, colorStr string) ([]OCRResult, error) {
+		return []OCRResult{}, nil
+	}
+	defer func() {
+		client.ocrCall = func(region, colorStr string) ([]OCRResult, error) {
+			return client.OCR(region, colorStr)
+		}
+	}()
+
 	_, err := client.WaitOCR("不存在", 80*time.Millisecond, 30*time.Millisecond, "0,0,100,100", "")
 	if err == nil {
 		t.Fatal("expected timeout error")
@@ -96,12 +101,12 @@ func TestWaitOCR_HitPath(t *testing.T) {
 	client.AddTextFix(func(s string) string { return s })
 
 	// 替换测试接缝，让第一次调用即命中
-	ocrCall = func(c *OCRClient, region, colorStr string) ([]OCRResult, error) {
+	client.ocrCall = func(region, colorStr string) ([]OCRResult, error) {
 		return []OCRResult{{Label: "开始游戏"}}, nil
 	}
 	defer func() {
-		ocrCall = func(c *OCRClient, region, colorStr string) ([]OCRResult, error) {
-			return c.OCR(region, colorStr)
+		client.ocrCall = func(region, colorStr string) ([]OCRResult, error) {
+			return client.OCR(region, colorStr)
 		}
 	}()
 
@@ -116,12 +121,12 @@ func TestWaitOCR_HitPath(t *testing.T) {
 
 func TestWaitClickOCR_NilClicker(t *testing.T) {
 	client := NewOCRClient(nil, nil, nil)
-	ocrCall = func(c *OCRClient, region, colorStr string) ([]OCRResult, error) {
+	client.ocrCall = func(region, colorStr string) ([]OCRResult, error) {
 		return []OCRResult{{X: 10, Y: 20, Width: 30, Height: 40, Label: "开始游戏"}}, nil
 	}
 	defer func() {
-		ocrCall = func(c *OCRClient, region, colorStr string) ([]OCRResult, error) {
-			return c.OCR(region, colorStr)
+		client.ocrCall = func(region, colorStr string) ([]OCRResult, error) {
+			return client.OCR(region, colorStr)
 		}
 	}()
 
