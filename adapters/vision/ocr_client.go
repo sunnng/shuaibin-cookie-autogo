@@ -1,6 +1,7 @@
 package vision
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"strconv"
@@ -85,6 +86,79 @@ func (c *OCRClient) OCR(region, colorStr string) ([]OCRResult, error) {
 		results[i] = r
 	}
 	return results, nil
+}
+
+// ocrCall 是 WaitOCR 内部使用的测试接缝，生产环境指向 c.OCR。
+var ocrCall = func(c *OCRClient, region, colorStr string) ([]OCRResult, error) {
+	return c.OCR(region, colorStr)
+}
+
+// WaitOCR 轮询指定区域，直到找到 targetText 或超时。
+// targetText 为空时返回第一次成功识别的结果。
+func (c *OCRClient) WaitOCR(targetText string, timeout, interval time.Duration, region, colorStr string) (*OCRResult, error) {
+	if timeout <= 0 {
+		timeout = c.defaultTimeout
+	}
+	if interval <= 0 {
+		interval = c.defaultInterval
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	// 立即执行一次，避免首次等待 interval
+	if result, ok := c.tryMatch(ctx, targetText, region, colorStr); ok {
+		return result, nil
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait_ocr: timeout after %v: %w", timeout, ctx.Err())
+		case <-ticker.C:
+			if result, ok := c.tryMatch(ctx, targetText, region, colorStr); ok {
+				return result, nil
+			}
+		}
+	}
+}
+
+func (c *OCRClient) tryMatch(ctx context.Context, targetText, region, colorStr string) (*OCRResult, bool) {
+	results, err := ocrCall(c, region, colorStr)
+	if err != nil {
+		return nil, false
+	}
+	for i := range results {
+		if targetText == "" || results[i].Label == targetText || strings.Contains(results[i].Label, targetText) {
+			return &results[i], true
+		}
+	}
+	return nil, false
+}
+
+// WaitClickOCR 调用 WaitOCR，找到目标后点击结果中心坐标。
+func (c *OCRClient) WaitClickOCR(targetText string, timeout, interval time.Duration, region, colorStr string) error {
+	result, err := c.WaitOCR(targetText, timeout, interval, region, colorStr)
+	if err != nil {
+		return fmt.Errorf("wait_click_ocr: %w", err)
+	}
+
+	x, y := result.CenterX, result.CenterY
+	if x == 0 && y == 0 {
+		x = result.X + result.Width/2
+		y = result.Y + result.Height/2
+	}
+
+	if c.clicker == nil {
+		return fmt.Errorf("wait_click_ocr: no clicker configured")
+	}
+	if err := c.clicker.Click(x, y); err != nil {
+		return fmt.Errorf("wait_click_ocr: click at (%d,%d): %w", x, y, err)
+	}
+	return nil
 }
 
 func parseRegion(region string) (x1, y1, x2, y2 int, err error) {

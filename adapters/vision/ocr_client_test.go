@@ -3,6 +3,7 @@ package vision
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseRegion(t *testing.T) {
@@ -76,5 +77,59 @@ func TestAddTextFixAndApplyFixes(t *testing.T) {
 	got := client.applyFixes(" 错别子 ")
 	if got != "错别字" {
 		t.Errorf("applyFixes = %q, want 错别字", got)
+	}
+}
+
+func TestWaitOCR_Timeout(t *testing.T) {
+	client := NewOCRClient(nil, nil, nil)
+	_, err := client.WaitOCR("不存在", 80*time.Millisecond, 30*time.Millisecond, "0,0,100,100", "")
+	if err == nil {
+		t.Fatal("expected timeout error")
+	}
+	if !strings.Contains(err.Error(), "wait_ocr") {
+		t.Errorf("expected error to contain wait_ocr, got %v", err)
+	}
+}
+
+func TestWaitOCR_HitPath(t *testing.T) {
+	client := NewOCRClient(nil, nil, nil)
+	client.AddTextFix(func(s string) string { return s })
+
+	// 替换测试接缝，让第一次调用即命中
+	ocrCall = func(c *OCRClient, region, colorStr string) ([]OCRResult, error) {
+		return []OCRResult{{Label: "开始游戏"}}, nil
+	}
+	defer func() {
+		ocrCall = func(c *OCRClient, region, colorStr string) ([]OCRResult, error) {
+			return c.OCR(region, colorStr)
+		}
+	}()
+
+	result, err := client.WaitOCR("开始游戏", 500*time.Millisecond, 50*time.Millisecond, "0,0,100,100", "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result == nil || result.Label != "开始游戏" {
+		t.Fatalf("expected result with label 开始游戏, got %v", result)
+	}
+}
+
+func TestWaitClickOCR_NilClicker(t *testing.T) {
+	client := NewOCRClient(nil, nil, nil)
+	ocrCall = func(c *OCRClient, region, colorStr string) ([]OCRResult, error) {
+		return []OCRResult{{X: 10, Y: 20, Width: 30, Height: 40, Label: "开始游戏"}}, nil
+	}
+	defer func() {
+		ocrCall = func(c *OCRClient, region, colorStr string) ([]OCRResult, error) {
+			return c.OCR(region, colorStr)
+		}
+	}()
+
+	err := client.WaitClickOCR("开始游戏", 500*time.Millisecond, 50*time.Millisecond, "0,0,100,100", "")
+	if err == nil {
+		t.Fatal("expected error for nil clicker")
+	}
+	if !strings.Contains(err.Error(), "wait_click_ocr") {
+		t.Errorf("expected error to contain wait_click_ocr, got %v", err)
 	}
 }
