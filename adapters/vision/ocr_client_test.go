@@ -1,0 +1,80 @@
+package vision
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestParseRegion(t *testing.T) {
+	cases := []struct {
+		in      string
+		wantX1  int
+		wantY1  int
+		wantX2  int
+		wantY2  int
+		wantErr bool
+	}{
+		{"100,200,300,400", 100, 200, 300, 400, false},
+		{"100,200", 100, 200, 0, 0, false},
+		{"", 0, 0, 0, 0, false},
+		{"a,200,300,400", 0, 0, 0, 0, true},
+	}
+	for _, tc := range cases {
+		x1, y1, x2, y2, err := parseRegion(tc.in)
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("parseRegion(%q) expected error", tc.in)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("parseRegion(%q) unexpected error: %v", tc.in, err)
+			continue
+		}
+		if x1 != tc.wantX1 || y1 != tc.wantY1 || x2 != tc.wantX2 || y2 != tc.wantY2 {
+			t.Errorf("parseRegion(%q) = %d,%d,%d,%d, want %d,%d,%d,%d",
+				tc.in, x1, y1, x2, y2, tc.wantX1, tc.wantY1, tc.wantX2, tc.wantY2)
+		}
+	}
+}
+
+func TestOCR_InvalidRegion(t *testing.T) {
+	client := NewOCRClient(nil, nil, nil)
+	_, err := client.OCR("abc,def", "")
+	if err == nil {
+		t.Fatal("expected error for invalid region")
+	}
+	if !contains(err.Error(), "ocr:") {
+		t.Errorf("expected error to contain ocr:, got %v", err)
+	}
+}
+
+func TestOCR_NilEngine(t *testing.T) {
+	client := NewOCRClient(nil, nil, nil)
+	_, err := client.OCR("0,0,100,100", "")
+	if err == nil {
+		t.Fatal("expected error for nil engine")
+	}
+	if !contains(err.Error(), "ocr:") {
+		t.Errorf("expected error to contain ocr:, got %v", err)
+	}
+}
+
+func contains(s, substr string) bool {
+	return strings.Contains(s, substr)
+}
+
+func TestAddTextFixAndApplyFixes(t *testing.T) {
+	client := NewOCRClient(nil, nil, nil)
+	client.AddTextFix(func(s string) string {
+		return strings.ReplaceAll(s, "错别子", "错别字")
+	})
+	client.AddTextFix(func(s string) string {
+		return strings.ReplaceAll(s, " ", "")
+	})
+
+	got := client.applyFixes(" 错别子 ")
+	if got != "错别字" {
+		t.Errorf("applyFixes = %q, want 错别字", got)
+	}
+}
