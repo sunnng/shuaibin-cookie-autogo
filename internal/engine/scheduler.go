@@ -33,8 +33,8 @@ func (s *Scheduler) Register(task Task) {
 
 func (s *Scheduler) Schedule(name, spec string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	task, ok := s.tasks[name]
+	s.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("task %s not registered", name)
 	}
@@ -46,17 +46,32 @@ func (s *Scheduler) Schedule(name, spec string) error {
 
 func (s *Scheduler) RunOnStart(names []string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	valid := make([]string, 0, len(names))
 	for _, name := range names {
 		if _, ok := s.tasks[name]; ok {
-			s.manual <- name
+			valid = append(valid, name)
 		}
+	}
+	s.mu.Unlock()
+
+	for _, name := range valid {
+		s.manual <- name
 	}
 }
 
 func (s *Scheduler) Next() (string, bool) {
+	s.mu.Lock()
+	if !s.running {
+		s.mu.Unlock()
+		return "", false
+	}
+	s.mu.Unlock()
+
 	select {
-	case name := <-s.manual:
+	case name, ok := <-s.manual:
+		if !ok {
+			return "", false
+		}
 		return name, true
 	default:
 		return "", false
@@ -65,8 +80,9 @@ func (s *Scheduler) Next() (string, bool) {
 
 func (s *Scheduler) Trigger(name string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, ok := s.tasks[name]; !ok {
+	_, ok := s.tasks[name]
+	s.mu.Unlock()
+	if !ok {
 		return fmt.Errorf("task %s not registered", name)
 	}
 	select {
