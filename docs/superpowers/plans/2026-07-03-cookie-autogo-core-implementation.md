@@ -18,6 +18,7 @@
 - 日志路径：`/sdcard/AutoGo/logs/YYYY-MM-DD.log`
 - 异常截图路径：`/sdcard/AutoGo/errors/任务名_时间.png`
 - 所有依赖 AutoGo 的代码必须被接口隔离，单元测试使用 mock
+- OCR 能力由 `adapters/vision.OCRClient` 提供，其实现参见 `docs/superpowers/plans/2026-07-04-ocr-client-implementation.md`；核心代码负责将其注入 `TaskCtx`
 - 每个 Task 实现统一接口：`Name() string`, `Init(ctx *TaskCtx) error`, `Run() error`, `Stop() error`, `DefaultConfig() any`
 - 频繁提交，每个 Task 结束必须提交
 
@@ -57,8 +58,11 @@ shuaibin-cookie-autogo/
 │       └── hud.go                   # ImGui 悬浮窗
 ├── adapters/
 │   ├── vision/
-│   │   ├── vision.go                # Vision 接口与 AutoGo 实现
-│   │   └── vision_test.go
+│   │   ├── vision.go                # Vision 接口与 AutoGo 实现（多点找色）
+│   │   ├── mock.go                  # MockVision 测试替身
+│   │   ├── vision_test.go
+│   │   ├── ocr_client.go            # OCRClient 实现（已由 ocrclient plan 定义，核心代码负责集成）
+│   │   └── ocr_client_test.go
 │   ├── input/
 │   │   ├── input.go                 # Input 接口与 AutoGo 实现
 │   │   └── input_test.go
@@ -679,6 +683,7 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 
 **Files:**
 - Create: `adapters/vision/vision.go`
+- Create: `adapters/vision/mock.go`
 - Create: `adapters/vision/vision_test.go`
 - Create: `adapters/input/input.go`
 - Create: `adapters/input/input_test.go`
@@ -688,37 +693,51 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 **Interfaces:**
 - Consumes: 无
 - Produces:
-  - `type Vision interface { DetectMultiColors(spec string, threshold float64, flag int) bool; FindImage(template string, threshold float64) (x, y int, found bool); OCR(region Rect) (string, error) }`
+  - `type Vision interface { DetectMultiColors(spec string, threshold float64, flag int) bool }`
+  - `type MockVision struct { DetectFunc func(spec string, threshold float64, flag int) bool }`
+  - `type OCRClient struct { ... }`（已在 ocrclient plan 中实现，见 `adapters/vision/ocr_client.go`）
+  - `func NewOCRClient(ocr *ppocr.Ppocr, click ClickHelper) *OCRClient`
+  - `func (c *OCRClient) OCR(region, colorStr string) ([]OCRResult, error)`
+  - `func (c *OCRClient) WaitOCR(targetText string, timeout, interval time.Duration, region, colorStr string) (*OCRResult, error)`
+  - `func (c *OCRClient) WaitClickOCR(targetText string, timeout, interval time.Duration, region, colorStr string) error`
   - `type Input interface { Click(x, y int); Swipe(x1, y1, x2, y2 int, durationMs int); Back() }`
   - `type Device interface { Screenshot() ([]byte, error); Width() int; Height() int }`
 
-- [ ] **Step 1: 实现 Vision 接口与 mock**
+- [ ] **Step 1: 实现 Vision 接口与 mock（多点找色）**
 
 创建 `adapters/vision/vision.go`：
 
 ```go
 package vision
 
-// Rect 表示屏幕区域
-type Rect struct {
-	X, Y, W, H int
-}
+import "github.com/Dasongzi1366/AutoGo/images"
 
-// Vision 图像识别能力接口
+// Vision 图像识别能力接口（当前仅多点找色；OCR 能力由 OCRClient 提供）
 type Vision interface {
 	// DetectMultiColors 多点找色
 	DetectMultiColors(spec string, threshold float64, flag int) bool
-	// FindImage 找图，返回找到的中心坐标
-	FindImage(template string, threshold float64) (x, y int, found bool)
-	// OCR 区域文字识别
-	OCR(region Rect) (string, error)
 }
 
-// MockVision 测试用 mock
+type impl struct{}
+
+// New 创建基于 AutoGo 的 Vision 实现
+func New() Vision {
+	return &impl{}
+}
+
+func (v *impl) DetectMultiColors(spec string, threshold float64, flag int) bool {
+	return images.DetectsMultiColors(spec, float32(threshold), flag)
+}
+```
+
+创建 `adapters/vision/mock.go`：
+
+```go
+package vision
+
+// MockVision 测试用 mock，供其他包注入自定义视觉行为。
 type MockVision struct {
 	DetectFunc func(spec string, threshold float64, flag int) bool
-	FindFunc   func(template string, threshold float64) (int, int, bool)
-	OCRFunc    func(region Rect) (string, error)
 }
 
 func (m *MockVision) DetectMultiColors(spec string, threshold float64, flag int) bool {
@@ -727,21 +746,9 @@ func (m *MockVision) DetectMultiColors(spec string, threshold float64, flag int)
 	}
 	return false
 }
-
-func (m *MockVision) FindImage(template string, threshold float64) (int, int, bool) {
-	if m.FindFunc != nil {
-		return m.FindFunc(template, threshold)
-	}
-	return 0, 0, false
-}
-
-func (m *MockVision) OCR(region Rect) (string, error) {
-	if m.OCRFunc != nil {
-		return m.OCRFunc(region)
-	}
-	return "", nil
-}
 ```
+
+注意：`adapters/vision/ocr_client.go` 已由 ocrclient plan 实现，本 Task 不复述其实现代码，只在后续 Task 中把它注入到 `TaskCtx`。如果 ocr_client.go 尚未存在，先按 `docs/superpowers/plans/2026-07-04-ocr-client-implementation.md` 完成它。
 
 - [ ] **Step 2: 编写 Vision 测试**
 
@@ -763,21 +770,6 @@ func TestMockVisionDetect(t *testing.T) {
 	}
 	if m.DetectMultiColors("other", 0.9, 0) {
 		t.Error("expected detect false")
-	}
-}
-
-func TestMockVisionOCR(t *testing.T) {
-	m := &MockVision{
-		OCRFunc: func(region Rect) (string, error) {
-			return "hello", nil
-		},
-	}
-	text, err := m.OCR(Rect{})
-	if err != nil {
-		t.Fatalf("ocr: %v", err)
-	}
-	if text != "hello" {
-		t.Errorf("expected hello, got %s", text)
 	}
 }
 ```
@@ -1121,9 +1113,9 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 - Create: `tasks/noop/noop_test.go`
 
 **Interfaces:**
-- Consumes: `adapters/vision.Vision`, `adapters/input.Input`, `adapters/device.Device`, `internal/pages.Detector`, `internal/logger.Logger`, `internal/config.Config`
+- Consumes: `adapters/vision.Vision`, `*adapters/vision.OCRClient`, `adapters/input.Input`, `adapters/device.Device`, `internal/pages.Detector`, `internal/logger.Logger`, `internal/config.Config`
 - Produces:
-  - `type TaskCtx struct { Logger Logger; Vision Vision; Input Input; Device Device; Pages Detector; Config *config.Config }`
+  - `type TaskCtx struct { Logger Logger; Vision Vision; OCR *vision.OCRClient; Input Input; Device Device; Pages Detector; Config *config.Config }`
   - `type Task interface { Name() string; Init(ctx *TaskCtx) error; Run() error; Stop() error; DefaultConfig() any }`
 
 - [ ] **Step 1: 定义 TaskCtx 与 Task 接口**
@@ -1146,6 +1138,7 @@ import (
 type TaskCtx struct {
 	Logger logger.Logger
 	Vision vision.Vision
+	OCR    *vision.OCRClient
 	Input  input.Input
 	Device device.Device
 	Pages  pages.Detector
@@ -1271,10 +1264,10 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 - Create: `internal/engine/engine_test.go`
 
 **Interfaces:**
-- Consumes: `Task`, `TaskCtx`, `config.Config`, `logger.Logger`, `pages.Detector`, `input.Input`
+- Consumes: `Task`, `TaskCtx`, `config.Config`, `logger.Logger`, `pages.Detector`, `*vision.OCRClient`, `input.Input`
 - Produces:
   - `type Engine struct { ... }`
-  - `func New(cfg *config.Config, log logger.Logger, tasks []Task, pages pages.Detector, in input.Input) *Engine`
+  - `func New(cfg *config.Config, log logger.Logger, tasks []Task, pages pages.Detector, vis vision.Vision, ocr *vision.OCRClient, in input.Input) *Engine`
   - `func (e *Engine) Start() error`
   - `func (e *Engine) Stop() error`
   - `func (e *Engine) Status() EngineStatus`
@@ -1574,6 +1567,7 @@ import (
 	"time"
 
 	"app/adapters/input"
+	"app/adapters/vision"
 	"app/internal/config"
 	"app/internal/logger"
 	"app/internal/pages"
@@ -1588,6 +1582,8 @@ type Engine struct {
 	recovery  *Recovery
 	watchdog  *Watchdog
 	pages     pages.Detector
+	vis       vision.Vision
+	ocr       *vision.OCRClient
 	tasks     map[string]Task
 	ctx       *TaskCtx
 	mu        sync.Mutex
@@ -1596,7 +1592,7 @@ type Engine struct {
 }
 
 // New 创建 Engine
-func New(cfg *config.Config, log logger.Logger, taskList []Task, detector pages.Detector, in input.Input) *Engine {
+func New(cfg *config.Config, log logger.Logger, taskList []Task, detector pages.Detector, vis vision.Vision, ocr *vision.OCRClient, in input.Input) *Engine {
 	scheduler := NewScheduler()
 	tasks := make(map[string]Task)
 	for _, t := range taskList {
@@ -1612,6 +1608,8 @@ func New(cfg *config.Config, log logger.Logger, taskList []Task, detector pages.
 		recovery:  NewRecovery(log, in, cfg.Engine.RecoveryMaxRetries),
 		watchdog:  NewWatchdog(log, cfg.Engine.WatchdogTimeoutSeconds),
 		pages:     detector,
+		vis:       vis,
+		ocr:       ocr,
 		tasks:     tasks,
 		stopChan:  make(chan struct{}),
 	}
@@ -1634,6 +1632,8 @@ func (e *Engine) Start() error {
 	e.ctx = &TaskCtx{
 		Logger: e.log,
 		Config: e.cfg,
+		Vision: e.vis,
+		OCR:    e.ocr,
 		Pages:  e.pages,
 		Input:  e.recovery.input,
 	}
@@ -1797,9 +1797,11 @@ func TestEngineStartStop(t *testing.T) {
 	cfg := config.DefaultConfig()
 
 	detector := pages.NewSimpleDetector()
+	vis := vision.New()
+	ocr := vision.NewOCRClient(nil, nil)
 	in := &input.MockInput{}
 
-	engine := New(cfg, log, []Task{noop.New()}, detector, in)
+	engine := New(cfg, log, []Task{noop.New()}, detector, vis, ocr, in)
 	if err := engine.Start(); err != nil {
 		t.Fatalf("start engine: %v", err)
 	}
@@ -1827,9 +1829,11 @@ func TestEngineRunTask(t *testing.T) {
 	cfg := config.DefaultConfig()
 
 	detector := pages.NewSimpleDetector()
+	vis := vision.New()
+	ocr := vision.NewOCRClient(nil, nil)
 	in := &input.MockInput{}
 
-	engine := New(cfg, log, []Task{noop.New()}, detector, in)
+	engine := New(cfg, log, []Task{noop.New()}, detector, vis, ocr, in)
 	if err := engine.Start(); err != nil {
 		t.Fatalf("start engine: %v", err)
 	}
@@ -1897,48 +1901,18 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 ## Task 8: 连接真实 AutoGo 实现并重构 main.go
 
 **Files:**
-- Create: `adapters/vision/autogo.go`
 - Create: `adapters/input/autogo.go`
 - Create: `adapters/device/autogo.go`
 - Modify: `main.go`
 - Modify: `app.go`
 
 **Interfaces:**
-- Consumes: AutoGo API (`github.com/Dasongzi1366/AutoGo/images`, `motion`, `device`)
-- Produces: 真实 `Vision`, `Input`, `Device` 实现
+- Consumes: AutoGo API (`github.com/Dasongzi1366/AutoGo/images`, `motion`, `device`, `ppocr`)
+- Produces: 真实 `Vision`（已在 `vision.go` 实现）、`OCRClient`（ocrclient plan 实现）、`Input`、`Device` 接入主流程
 
-- [ ] **Step 1: 实现 AutoGo Vision 适配器**
+注意：`adapters/vision/vision.go` 已实现 `Vision` 接口，`adapters/vision/ocr_client.go` 已由 ocrclient plan 实现；本 Task 不再创建 `adapters/vision/autogo.go`。
 
-创建 `adapters/vision/autogo.go`：
-
-```go
-package vision
-
-import "github.com/Dasongzi1366/AutoGo/images"
-
-type autogoVision struct{}
-
-// NewAutogoVision 创建基于 AutoGo 的 Vision 实现
-func NewAutogoVision() Vision {
-	return &autogoVision{}
-}
-
-func (a *autogoVision) DetectMultiColors(spec string, threshold float64, flag int) bool {
-	return images.DetectsMultiColors(spec, threshold, flag)
-}
-
-func (a *autogoVision) FindImage(template string, threshold float64) (int, int, bool) {
-	// AutoGo 找图实现占位，后续补充
-	return 0, 0, false
-}
-
-func (a *autogoVision) OCR(region Rect) (string, error) {
-	// OCR 实现占位，后续补充
-	return "", nil
-}
-```
-
-- [ ] **Step 2: 实现 AutoGo Input 适配器**
+- [ ] **Step 1: 实现 AutoGo Input 适配器**
 
 创建 `adapters/input/autogo.go`：
 
@@ -1969,7 +1943,7 @@ func (a *autogoInput) Back() {
 
 注意：具体 motion API 名称需以 AutoGo 实际导出为准。如果 `motion` 包没有 `Swipe` 或 `KeyBack`，后续根据编译错误替换为正确函数名。
 
-- [ ] **Step 3: 实现 AutoGo Device 适配器**
+- [ ] **Step 2: 实现 AutoGo Device 适配器**
 
 创建 `adapters/device/autogo.go`：
 
@@ -2004,7 +1978,7 @@ func (a *autogoDevice) Height() int {
 
 注意：`device.GetWidth()` / `GetHeight()` 名称需根据 AutoGo 实际 API 调整。
 
-- [ ] **Step 4: 重构 main.go 入口**
+- [ ] **Step 3: 重构 main.go 入口**
 
 修改 `main.go`：
 
@@ -2014,6 +1988,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"app/adapters/device"
 	"app/adapters/input"
@@ -2023,6 +1998,9 @@ import (
 	"app/internal/logger"
 	"app/internal/pages"
 	"app/tasks/noop"
+
+	"github.com/Dasongzi1366/AutoGo/motion"
+	"github.com/Dasongzi1366/AutoGo/ppocr"
 )
 
 func main() {
@@ -2052,26 +2030,39 @@ func run(cfgPath string) error {
 		return fmt.Errorf("new logger: %w", err)
 	}
 
-	vis := vision.NewAutogoVision()
+	vis := vision.New()
 	in := input.NewAutogoInput()
 	dev := device.NewAutogoDevice()
+
+	// OCRClient 包装 ppocr 引擎，提供 WaitOCR / WaitClickOCR 能力
+	ocrEngine := ppocr.New("v5")
+	defer ocrEngine.Close()
+	ocr := vision.NewOCRClient(
+		ocrEngine,
+		vision.ClickHelperFunc(func(x, y int) error {
+			motion.Click(x, y, 0, 0)
+			return nil
+		}),
+	)
+	ocr.SetDisplayID(0)
 
 	detector := pages.NewColorDetector(vis, []pages.ColorRule{
 		pages.KingdomHomeRule,
 	})
 
+	// TaskCtx 在 Engine.Start 内部构造；这里先展示完整依赖注入
 	taskCtx := &engine.TaskCtx{
 		Logger: log,
 		Vision: vis,
+		OCR:    ocr,
 		Input:  in,
 		Device: dev,
 		Pages:  detector,
 		Config: cfg,
 	}
-
 	_ = taskCtx
 
-	eng := engine.New(cfg, log, []engine.Task{noop.New()}, detector, in)
+	eng := engine.New(cfg, log, []engine.Task{noop.New()}, detector, vis, ocr, in)
 	if err := eng.Start(); err != nil {
 		return fmt.Errorf("start engine: %w", err)
 	}
@@ -2085,18 +2076,9 @@ func today() string {
 }
 ```
 
-修复：需要导入 `time`：
+注意：示例中 `motion.Click(x, y, 0, 0)` 的具体签名需以 AutoGo 实际导出为准；如果 ocrclient 不需要点击联动，可传 `nil`。
 
-```go
-import (
-	"fmt"
-	"os"
-	"time"
-	...
-)
-```
-
-- [ ] **Step 5: 删除 app.go 或改为最小占位**
+- [ ] **Step 4: 删除 app.go 或改为最小占位**
 
 修改 `app.go` 为：
 
@@ -2114,7 +2096,7 @@ rm app.go
 
 建议先保留空文件，避免破坏 IDEA 项目结构。
 
-- [ ] **Step 6: 尝试编译**
+- [ ] **Step 5: 尝试编译**
 
 ```bash
 go build .
@@ -2122,11 +2104,11 @@ go build .
 
 Expected: 通过（可能因 AutoGo API 名称需要调整）
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
-git add adapters/vision/autogo.go adapters/input/autogo.go adapters/device/autogo.go main.go app.go
-git commit -m "feat(main): 连接 AutoGo 真实实现，重构程序入口
+git add adapters/input/autogo.go adapters/device/autogo.go main.go app.go
+git commit -m "feat(main): 连接 AutoGo 真实实现，重构程序入口并注入 OCRClient
 
 Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 ```
@@ -2241,6 +2223,7 @@ import (
 	"time"
 
 	"app/adapters/input"
+	"app/adapters/vision"
 	"app/internal/config"
 	"app/internal/engine"
 	"app/internal/logger"
@@ -2254,7 +2237,7 @@ func TestWebStatus(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.UI.WebPort = 18080
 
-	eng := engine.New(cfg, log, []engine.Task{noop.New()}, pages.NewSimpleDetector(), &input.MockInput{})
+	eng := engine.New(cfg, log, []engine.Task{noop.New()}, pages.NewSimpleDetector(), vision.New(), vision.NewOCRClient(nil, nil), &input.MockInput{})
 	if err := eng.Start(); err != nil {
 		t.Fatalf("start engine: %v", err)
 	}
@@ -2440,7 +2423,8 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 | 结构化日志 | Task 2 |
 | 配置中心 + 热重载 | Task 3 |
 | 页面识别框架 | Task 5 |
-| Adapters 隔离 AutoGo | Task 4 + Task 8 |
+| Adapters 隔离 AutoGo（Vision / Input / Device） | Task 4 + Task 8 |
+| OCRClient 集成到 TaskCtx 与主流程 | Task 4（引用 ocrclient plan）+ Task 6 + Task 8 |
 | Task 插件接口 | Task 6 |
 | Engine 调度/状态机/Recovery/Watchdog | Task 7 |
 | HUD + Web UI | Task 9 + Task 10 |
@@ -2450,13 +2434,16 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 
 - 无 TBD/TODO 未解释项
 - AutoGo API 名称标注为「需根据实际导出调整」，这是必要的，因为 AutoGo 私有 API 无法在本机完全验证
+- `OCRClient` 的具体实现已交由 `docs/superpowers/plans/2026-07-04-ocr-client-implementation.md` 覆盖，本计划只负责集成注入
 - 任务子流程未实现，符合用户「核心功能优先、子流程后续补充」的要求
 
 ### Type Consistency
 
 - `Task` 接口在 Task 6 定义，所有任务实现遵循
 - `EngineStatus` 在 Task 7 定义，Web API 使用同一类型
-- `TaskCtx` 字段与 Adapters 接口一致
+- `TaskCtx` 字段与 Adapters 接口一致：`Vision vision.Vision`、`OCR *vision.OCRClient`
+- `Engine.New` 签名在 Task 7 定义，Task 8 main.go 与 Task 9 Web 测试使用同一参数顺序
+- `Vision` 接口已简化为仅 `DetectMultiColors`，`OCR` 能力由 `OCRClient` 提供，避免接口职责重叠
 
 ---
 

@@ -40,7 +40,7 @@ func TestParseRegion(t *testing.T) {
 }
 
 func TestOCR_InvalidRegion(t *testing.T) {
-	client := NewOCRClient(nil, nil, nil)
+	client := NewOCRClient(nil, nil)
 	_, err := client.OCR("abc,def", "")
 	if err == nil {
 		t.Fatal("expected error for invalid region")
@@ -51,7 +51,7 @@ func TestOCR_InvalidRegion(t *testing.T) {
 }
 
 func TestOCR_NilEngine(t *testing.T) {
-	client := NewOCRClient(nil, nil, nil)
+	client := NewOCRClient(nil, nil)
 	_, err := client.OCR("0,0,100,100", "")
 	if err == nil {
 		t.Fatal("expected error for nil engine")
@@ -62,7 +62,7 @@ func TestOCR_NilEngine(t *testing.T) {
 }
 
 func TestAddTextFixAndApplyFixes(t *testing.T) {
-	client := NewOCRClient(nil, nil, nil)
+	client := NewOCRClient(nil, nil)
 	client.AddTextFix(func(s string) string {
 		return strings.ReplaceAll(s, "错别子", "错别字")
 	})
@@ -77,7 +77,7 @@ func TestAddTextFixAndApplyFixes(t *testing.T) {
 }
 
 func TestWaitOCR_Timeout(t *testing.T) {
-	client := NewOCRClient(nil, nil, nil)
+	client := NewOCRClient(nil, nil)
 	client.ocrCall = func(region, colorStr string) ([]OCRResult, error) {
 		return []OCRResult{}, nil
 	}
@@ -97,7 +97,7 @@ func TestWaitOCR_Timeout(t *testing.T) {
 }
 
 func TestWaitOCR_HitPath(t *testing.T) {
-	client := NewOCRClient(nil, nil, nil)
+	client := NewOCRClient(nil, nil)
 	client.AddTextFix(func(s string) string { return s })
 
 	// 替换测试接缝，让第一次调用即命中
@@ -120,7 +120,7 @@ func TestWaitOCR_HitPath(t *testing.T) {
 }
 
 func TestWaitClickOCR_NilClicker(t *testing.T) {
-	client := NewOCRClient(nil, nil, nil)
+	client := NewOCRClient(nil, nil)
 	client.ocrCall = func(region, colorStr string) ([]OCRResult, error) {
 		return []OCRResult{{X: 10, Y: 20, Width: 30, Height: 40, Label: "开始游戏"}}, nil
 	}

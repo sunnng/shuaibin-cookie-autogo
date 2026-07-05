@@ -3,7 +3,6 @@ package vision
 import (
 	"context"
 	"fmt"
-	"image"
 	"strconv"
 	"strings"
 	"time"
@@ -15,11 +14,6 @@ import (
 // OCRResult 是 ppocr.Result 的别名，包含完整坐标和置信度。
 type OCRResult = ppocr.Result
 
-// ScreenCapturer 屏幕捕获接口。
-type ScreenCapturer interface {
-	Capture(region string) (*image.NRGBA, error)
-}
-
 // ClickHelper 点击接口。
 type ClickHelper interface {
 	Click(x, y int) error
@@ -30,10 +24,8 @@ type TextFixRule func(string) string
 
 // OCRClient 基于 ppocr 的 OCR 客户端。
 type OCRClient struct {
-	ppocr *ppocr.Ppocr
-	// capturer 为将来扩展或测试注入，当前 OCR 实现直接调用 ppocr。
-	capturer        ScreenCapturer
-	clicker         ClickHelper
+	ppocr   *ppocr.Ppocr
+	clicker ClickHelper
 	rules           []TextFixRule
 	displayId       int
 	defaultTimeout  time.Duration
@@ -43,10 +35,9 @@ type OCRClient struct {
 }
 
 // NewOCRClient 创建一个新的 OCRClient 实例。
-func NewOCRClient(ocr *ppocr.Ppocr, cap ScreenCapturer, click ClickHelper) *OCRClient {
+func NewOCRClient(ocr *ppocr.Ppocr, click ClickHelper) *OCRClient {
 	client := &OCRClient{
 		ppocr:           ocr,
-		capturer:        cap,
 		clicker:         click,
 		displayId:       0,
 		defaultTimeout:  30 * time.Second,
@@ -202,7 +193,6 @@ func ExampleOCRClient() {
 
 	client := NewOCRClient(
 		ocrEngine,
-		nil, // 截图接口由具体项目注入，例如基于 device/opencv 的适配器
 		ClickHelperFunc(func(x, y int) error {
 			motion.Click(x, y, 0, 0)
 			return nil
