@@ -90,6 +90,13 @@ func run(cfgPath string) error {
 		log.Info("web server started", "port", cfg.UI.WebPort)
 	}
 
+	if cfg.UI.HUDEnabled {
+		hud := ui.NewHUD(eng, log)
+		if err := hud.Start(); err != nil {
+			return fmt.Errorf("start hud: %w", err)
+		}
+	}
+
 	// 阻塞主协程
 	select {}
 }
