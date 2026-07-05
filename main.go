@@ -12,6 +12,7 @@ import (
 	"app/internal/engine"
 	"app/internal/logger"
 	"app/internal/pages"
+	"app/internal/ui"
 	"app/tasks/noop"
 
 	"github.com/Dasongzi1366/AutoGo/ppocr"
@@ -79,6 +80,14 @@ func run(cfgPath string) error {
 	eng := engine.New(cfg, log, []engine.Task{noop.New()}, detector, vis, ocr, in, dev)
 	if err := eng.Start(); err != nil {
 		return fmt.Errorf("start engine: %w", err)
+	}
+
+	if cfg.UI.WebEnabled {
+		web := ui.NewWebServer(eng, cfg.UI.WebPort)
+		if err := web.Start(); err != nil {
+			return fmt.Errorf("start web server: %w", err)
+		}
+		log.Info("web server started", "port", cfg.UI.WebPort)
 	}
 
 	// 阻塞主协程
