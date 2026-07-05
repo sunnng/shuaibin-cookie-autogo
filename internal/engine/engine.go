@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"app/adapters/device"
 	"app/adapters/input"
 	"app/adapters/vision"
 	"app/internal/config"
@@ -23,6 +24,8 @@ type Engine struct {
 	pages     pages.Detector
 	vis       vision.Vision
 	ocr       *vision.OCRClient
+	in        input.Input
+	dev       device.Device
 	tasks     map[string]Task
 	ctx       *TaskCtx
 	mu        sync.Mutex
@@ -31,7 +34,7 @@ type Engine struct {
 }
 
 // New 创建 Engine
-func New(cfg *config.Config, log logger.Logger, taskList []Task, detector pages.Detector, vis vision.Vision, ocr *vision.OCRClient, in input.Input) *Engine {
+func New(cfg *config.Config, log logger.Logger, taskList []Task, detector pages.Detector, vis vision.Vision, ocr *vision.OCRClient, in input.Input, dev device.Device) *Engine {
 	scheduler := NewScheduler()
 	tasks := make(map[string]Task)
 	for _, t := range taskList {
@@ -49,6 +52,8 @@ func New(cfg *config.Config, log logger.Logger, taskList []Task, detector pages.
 		pages:     detector,
 		vis:       vis,
 		ocr:       ocr,
+		in:        in,
+		dev:       dev,
 		tasks:     tasks,
 		stopChan:  make(chan struct{}),
 	}
@@ -74,7 +79,8 @@ func (e *Engine) Start() error {
 		Vision: e.vis,
 		OCR:    e.ocr,
 		Pages:  e.pages,
-		Input:  e.recovery.input,
+		Input:  e.in,
+		Device: e.dev,
 	}
 	for _, t := range e.tasks {
 		if err := t.Init(e.ctx); err != nil {

@@ -14,7 +14,6 @@ import (
 	"app/internal/pages"
 	"app/tasks/noop"
 
-	"github.com/Dasongzi1366/AutoGo/motion"
 	"github.com/Dasongzi1366/AutoGo/ppocr"
 )
 
@@ -55,7 +54,7 @@ func run(cfgPath string) error {
 	ocr := vision.NewOCRClient(
 		ocrEngine,
 		vision.ClickHelperFunc(func(x, y int) error {
-			motion.Click(x, y, 0, 0)
+			in.Click(x, y)
 			return nil
 		}),
 	)
@@ -77,7 +76,7 @@ func run(cfgPath string) error {
 	}
 	_ = taskCtx
 
-	eng := engine.New(cfg, log, []engine.Task{noop.New()}, detector, vis, ocr, in)
+	eng := engine.New(cfg, log, []engine.Task{noop.New()}, detector, vis, ocr, in, dev)
 	if err := eng.Start(); err != nil {
 		return fmt.Errorf("start engine: %w", err)
 	}

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"app/adapters/device"
 	"app/adapters/input"
 	"app/adapters/vision"
 	"app/internal/config"
@@ -23,8 +24,9 @@ func TestEngineStartStop(t *testing.T) {
 	vis := vision.New()
 	ocr := vision.NewOCRClient(nil, nil)
 	in := &input.MockInput{}
+	dev := &device.MockDevice{}
 
-	eng := engine.New(cfg, log, []engine.Task{noop.New()}, detector, vis, ocr, in)
+	eng := engine.New(cfg, log, []engine.Task{noop.New()}, detector, vis, ocr, in, dev)
 	if err := eng.Start(); err != nil {
 		t.Fatalf("start engine: %v", err)
 	}
@@ -55,8 +57,9 @@ func TestEngineRunTask(t *testing.T) {
 	vis := vision.New()
 	ocr := vision.NewOCRClient(nil, nil)
 	in := &input.MockInput{}
+	dev := &device.MockDevice{}
 
-	eng := engine.New(cfg, log, []engine.Task{noop.New()}, detector, vis, ocr, in)
+	eng := engine.New(cfg, log, []engine.Task{noop.New()}, detector, vis, ocr, in, dev)
 	if err := eng.Start(); err != nil {
 		t.Fatalf("start engine: %v", err)
 	}
