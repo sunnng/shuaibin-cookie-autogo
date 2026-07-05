@@ -46,6 +46,10 @@ func (s *Scheduler) Schedule(name, spec string) error {
 
 func (s *Scheduler) RunOnStart(names []string) {
 	s.mu.Lock()
+	if !s.running {
+		s.mu.Unlock()
+		return
+	}
 	valid := make([]string, 0, len(names))
 	for _, name := range names {
 		if _, ok := s.tasks[name]; ok {
@@ -80,6 +84,10 @@ func (s *Scheduler) Next() (string, bool) {
 
 func (s *Scheduler) Trigger(name string) error {
 	s.mu.Lock()
+	if !s.running {
+		s.mu.Unlock()
+		return fmt.Errorf("scheduler stopped")
+	}
 	_, ok := s.tasks[name]
 	s.mu.Unlock()
 	if !ok {

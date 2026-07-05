@@ -113,3 +113,14 @@ func TestSchedulerTriggerChannelFull(t *testing.T) {
 		t.Fatal("expected error when manual channel is full")
 	}
 }
+
+func TestSchedulerTriggerAfterStop(t *testing.T) {
+	s := engine.NewScheduler()
+	s.Register(&schedulerDummyTask{name: "dummy"})
+	s.Start()
+	s.Stop()
+
+	if err := s.Trigger("dummy"); err == nil {
+		t.Fatal("expected error triggering after Stop")
+	}
+}
