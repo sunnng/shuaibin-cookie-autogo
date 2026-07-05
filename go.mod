@@ -8,6 +8,9 @@ require (
 	github.com/pelletier/go-toml/v2 v2.4.2
 )
 
-require golang.org/x/sys v0.13.0 // indirect
+require (
+	github.com/robfig/cron/v3 v3.0.1 // indirect
+	golang.org/x/sys v0.13.0 // indirect
+)
 
 replace github.com/Dasongzi1366/AutoGo => ./AutoGo
